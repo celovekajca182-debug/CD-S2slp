@@ -11,9 +11,15 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
-      - name: Restore Android project archive
+      - name: Restore and verify Android project
+        shell: bash
         run: |
-          cat archive/part*.b64 | base64 -d > /tmp/s2overlay.zip
+          set -euo pipefail
+          cat archive2/part*.b64 | tr -d '\n' > /tmp/s2overlay.b64
+          test "$(wc -c < /tmp/s2overlay.b64)" -eq 23012
+          base64 --decode /tmp/s2overlay.b64 > /tmp/s2overlay.zip
+          echo "a34b0f2f2eb1864c1e354a9ecd907b7acfe19b5d44e67f358472129b398cfb9d  /tmp/s2overlay.zip" | sha256sum --check
+          unzip -t /tmp/s2overlay.zip
           unzip -oq /tmp/s2overlay.zip -d .
       - name: Set up JDK 17
         uses: actions/setup-java@v4
@@ -22,13 +28,17 @@ jobs:
           java-version: '17'
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
-      - name: Install Gradle and generate wrapper
+      - name: Install Android 34 SDK packages
         run: |
-          sudo apt-get update
-          sudo apt-get install -y gradle
-          gradle wrapper --gradle-version 8.2
+          yes | sdkmanager --licenses
+          sdkmanager "platform-tools" "platforms;android-34" "build-tools;34.0.0"
+      - name: Install Gradle 8.2
+        run: |
+          curl --fail --location --retry 3 https://services.gradle.org/distributions/gradle-8.2-bin.zip -o /tmp/gradle.zip
+          unzip -q /tmp/gradle.zip -d /opt
+          echo "/opt/gradle-8.2/bin" >> "$GITHUB_PATH"
       - name: Build debug APK
-        run: ./gradlew assembleDebug
+        run: gradle --no-daemon --stacktrace assembleDebug
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
